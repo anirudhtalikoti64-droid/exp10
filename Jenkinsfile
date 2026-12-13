@@ -2,8 +2,9 @@ pipeline {
     agent any
 
     environment {
-        REGISTRY = "localhost:5000"
-        IMAGE_NAME = "abh-app"
+        DOCKERHUB_USER = 'YOUR_DOCKERHUB_USERNAME'   // change this
+        IMAGE_NAME     = 'gym'
+        IMAGE_TAG      = "${env.BUILD_NUMBER}"
     }
 
     stages {
@@ -15,26 +16,49 @@ pipeline {
 
         stage('2. Application Build & Test') {
             steps {
-               bat "C:\\Users\\sunny\\AppData\\Local\\Microsoft\\WindowsApps\\python.exe"
+                sh '''
+                    echo "Repository contents:"
+                    ls -la
+                    test -f Dockerfile  || { echo "Dockerfile missing"; exit 1; }
+                    test -f index.html  || { echo "index.html missing"; exit 1; }
+                    echo "Basic checks passed"
+                '''
             }
         }
 
         stage('3. Build & Tag Docker Image') {
             steps {
-                bat "docker build -t ${REGISTRY}/${IMAGE_NAME}:${BUILD_NUMBER} ."
+                sh '''
+                    docker build -t $DOCKERHUB_USER/$IMAGE_NAME:$IMAGE_TAG .
+                    docker tag $DOCKERHUB_USER/$IMAGE_NAME:$IMAGE_TAG $DOCKERHUB_USER/$IMAGE_NAME:latest
+                '''
             }
         }
 
         stage('4. Push Image to Registry') {
             steps {
-                bat "docker push ${REGISTRY}/${IMAGE_NAME}:${BUILD_NUMBER}"
-                  }
+                withCredentials([usernamePassword(credentialsId: 'dockerhub',
+                                                  usernameVariable: 'DH_USER',
+                                                  passwordVariable: 'DH_PASS')]) {
+                    sh '''
+                        echo "$DH_PASS" | docker login -u "$DH_USER" --password-stdin
+                        docker push $DOCKERHUB_USER/$IMAGE_NAME:$IMAGE_TAG
+                        docker push $DOCKERHUB_USER/$IMAGE_NAME:latest
+                    '''
+                }
+            }
         }
     }
 
     post {
+        always {
+            sh 'docker logout || true'
+        }
         success {
-            echo "Pipeline succeeded! Image ${REGISTRY}/${IMAGE_NAME}:${BUILD_NUMBER} is available locally and in the registry."
+            echo "Pushed $DOCKERHUB_USER/$IMAGE_NAME:$IMAGE_TAG"
+        }
+        failure {
+            echo 'Pipeline failed, check the console output above.'
         }
     }
 }
